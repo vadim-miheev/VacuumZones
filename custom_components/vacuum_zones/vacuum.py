@@ -38,6 +38,8 @@ except ImportError:
 
 class DreameCleaningMode(Enum):
     DRY = "sweeping"
+    WET = "mopping"
+    WET_DEEP = "mopping_deep"
     COMBINED = "sweeping_and_mopping"
     SEQUENTIAL = "mopping_after_sweeping"
     CLEAN_GENIUS = "routine_cleaning"
@@ -336,10 +338,14 @@ class ZoneCoordinator:
         """
         def add_single_room(r):
             if r in room_to_mode and room_to_mode[r] != cleaning_mode:
-                _LOGGER.warning(
-                    "Room %s has conflicting cleaning modes: %s vs %s. Using %s",
-                    r, room_to_mode[r], cleaning_mode, cleaning_mode
-                )
+                wet_deep_combo = [DreameCleaningMode.WET, DreameCleaningMode.CLEAN_GENIUS_DEEP]
+                if cleaning_mode in wet_deep_combo and room_to_mode[r] in wet_deep_combo:
+                    room_to_mode[r] = DreameCleaningMode.WET_DEEP
+                else:
+                    _LOGGER.warning(
+                        "Room %s has conflicting cleaning modes: %s vs %s. Using %s",
+                        r, room_to_mode[r], cleaning_mode, cleaning_mode
+                    )
             room_to_mode[r] = cleaning_mode
 
         if isinstance(room, list):
@@ -393,11 +399,17 @@ class ZoneCoordinator:
             # Определить режим уборки для комнаты
             if cleaning_mode == DreameCleaningMode.DRY:
                 room_cleaning_mode = DreameCleaningMode.DRY
+            elif cleaning_mode in [DreameCleaningMode.WET, DreameCleaningMode.WET_DEEP]:
+                room_cleaning_mode = DreameCleaningMode.WET
+                # Установить тщательный режим
+                route_entity_id = f"select.{self.prefix}_room_{room}_cleaning_route"
+                await self._set_select_option(route_entity_id, "deep")
+
             else:  # sweeping_and_mopping, routine_cleaning, deep_cleaning
                 room_cleaning_mode = DreameCleaningMode.COMBINED
 
             # Определить количество повторов для комнаты
-            if cleaning_mode == DreameCleaningMode.CLEAN_GENIUS_DEEP:
+            if cleaning_mode in [DreameCleaningMode.CLEAN_GENIUS_DEEP, DreameCleaningMode.WET_DEEP]:
                 cleaning_times = "2x"
             else:
                 cleaning_times = "1x"
