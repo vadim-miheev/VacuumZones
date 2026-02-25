@@ -333,6 +333,19 @@ class ZoneCoordinator:
             await self._set_select_option(f"select.{self.prefix}_cleaning_mode", cleaning_mode)
             _LOGGER.debug("Activated cleaning mode %s", cleaning_mode)
 
+            # Настройка влажности для разных режимов
+            if cleaning_mode in (DreameCleaningMode.WET, DreameCleaningMode.COMBINED):
+                wetness_level_value = 32
+                if cleaning_mode == DreameCleaningMode.COMBINED:
+                    wetness_level_value = 16
+                wetness_entity_id = f"number.{self.prefix}_wetness_level"
+                await self._set_number_value(wetness_entity_id, wetness_level_value)
+
+            # Cleaning route setup
+            if cleaning_mode == DreameCleaningMode.WET:
+                route_entity_id = f"select.{self.prefix}_cleaning_route"
+                await self._set_select_option(route_entity_id, "deep")
+
     def _fill_room_to_mode_mapping(self, room, cleaning_mode, room_to_mode):
         """Добавить комнату (или список комнат) в mapping room->cleaning_mode.
         """
@@ -341,6 +354,7 @@ class ZoneCoordinator:
                 wet_deep_combo = [DreameCleaningMode.WET, DreameCleaningMode.CLEAN_GENIUS_DEEP]
                 if cleaning_mode in wet_deep_combo and room_to_mode[r] in wet_deep_combo:
                     room_to_mode[r] = DreameCleaningMode.WET_DEEP
+                    return
                 else:
                     _LOGGER.warning(
                         "Room %s has conflicting cleaning modes: %s vs %s. Using %s",
@@ -374,6 +388,23 @@ class ZoneCoordinator:
         else:
             _LOGGER.warning("Entity %s not found", entity_id)
 
+    async def _set_number_value(self, entity_id, value):
+        """Установить значение number"""
+
+        if self.hass.states.get(entity_id):
+            await self.hass.services.async_call(
+                "number",
+                "set_value",
+                {
+                    ATTR_ENTITY_ID: entity_id,
+                    "value": value,
+                },
+                blocking=True,
+            )
+            _LOGGER.debug("Set number: %s to %s", entity_id, value)
+        else:
+            _LOGGER.warning("Entity %s not found", entity_id)
+
     async def _set_customized_room_settings(self, rooms):
         """Установить настройки для каждой комнаты в режиме кастомной уборки.
 
@@ -401,10 +432,6 @@ class ZoneCoordinator:
                 room_cleaning_mode = DreameCleaningMode.DRY
             elif cleaning_mode in [DreameCleaningMode.WET, DreameCleaningMode.WET_DEEP]:
                 room_cleaning_mode = DreameCleaningMode.WET
-                # Установить тщательный режим
-                route_entity_id = f"select.{self.prefix}_room_{room}_cleaning_route"
-                await self._set_select_option(route_entity_id, "deep")
-
             else:  # sweeping_and_mopping, routine_cleaning, deep_cleaning
                 room_cleaning_mode = DreameCleaningMode.COMBINED
 
@@ -421,6 +448,20 @@ class ZoneCoordinator:
             # Установить количество повторов для комнаты
             times_entity_id = f"select.{self.prefix}_room_{room}_cleaning_times"
             await self._set_select_option(times_entity_id, cleaning_times)
+
+            # Настройка влажности для разных режимов
+            if cleaning_mode in (DreameCleaningMode.WET, DreameCleaningMode.WET_DEEP, DreameCleaningMode.COMBINED):
+                wetness_level_value = 32
+                if cleaning_mode == DreameCleaningMode.COMBINED:
+                    wetness_level_value = 16
+
+                wetness_entity_id = f"number.{self.prefix}_room_{room}_wetness_level"
+                await self._set_number_value(wetness_entity_id, wetness_level_value)
+
+            if cleaning_mode == DreameCleaningMode.WET:
+                # Установить тщательный режим для обычной влажной уборки
+                route_entity_id = f"select.{self.prefix}_room_{room}_cleaning_route"
+                await self._set_select_option(route_entity_id, "deep")
 
 async def async_setup_platform(hass, _, async_add_entities, discovery_info=None):
     entity_id: str = discovery_info["entity_id"]
