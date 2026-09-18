@@ -156,9 +156,9 @@ class ZoneCoordinator:
         await self._execute_tasks()
 
     async def check_and_stop_vacuum(self):
-        """Остановить пылесос если он в состоянии cleaning."""
+        """Остановить пылесос если он не idle."""
         state = self.hass.states.get(self.vacuum_entity_id)
-        if state and state.state == STATE_CLEANING:
+        if state and state.state != STATE_IDLE:
             _LOGGER.debug("Vacuum is cleaning, stopping before new command, test_mode=%s", self.test_mode)
             if not self.test_mode:
                 await self.hass.services.async_call(
