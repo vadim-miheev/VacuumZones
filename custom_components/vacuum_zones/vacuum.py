@@ -325,11 +325,13 @@ class ZoneCoordinator:
                 clean_genius_mode = "mop_after_vacuum"
 
             await self._set_select_option(f"select.{self.prefix}_cleangenius", clean_genius)
+            await asyncio.sleep(1) # пауза, чтобы успел разблокироваться список
             await self._set_select_option(f"select.{self.prefix}_cleangenius_mode", clean_genius_mode)
             _LOGGER.debug("Activated CleanGenius %s with mod %s", clean_genius, clean_genius_mode)
         else:
             # Установить обычный режим уборки
             await self._set_select_option(f"select.{self.prefix}_cleangenius", "off")
+            await asyncio.sleep(1)
             await self._set_select_option(f"select.{self.prefix}_cleaning_mode", cleaning_mode)
             _LOGGER.debug("Activated cleaning mode %s", cleaning_mode)
 
