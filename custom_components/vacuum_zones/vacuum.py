@@ -251,7 +251,6 @@ class ZoneCoordinator:
             await self._set_customized_cleaning(False, delay=1)
             # Установить cleaning_mode
             await self._set_cleaning_mode(cleaning_mode)
-            await asyncio.sleep(1)
 
         # Определить домен и сервис на основе основного пылесоса
         domain = await self._get_vacuum_domain()
@@ -339,12 +338,12 @@ class ZoneCoordinator:
 
             # Пауза (delay) нужна, чтобы успел разблокироваться список
             await self._set_select_option(f"select.{self.prefix}_cleangenius", clean_genius, delay=1)
-            await self._set_select_option(f"select.{self.prefix}_cleangenius_mode", clean_genius_mode)
+            await self._set_select_option(f"select.{self.prefix}_cleangenius_mode", clean_genius_mode, delay=1)
             _LOGGER.debug("Activated CleanGenius %s with mod %s", clean_genius, clean_genius_mode)
         else:
             # Установить обычный режим уборки
             await self._set_select_option(f"select.{self.prefix}_cleangenius", "off", delay=1)
-            await self._set_select_option(f"select.{self.prefix}_cleaning_mode", cleaning_mode)
+            await self._set_select_option(f"select.{self.prefix}_cleaning_mode", cleaning_mode, delay=1)
             _LOGGER.debug("Activated cleaning mode %s", cleaning_mode)
 
             # Настройка влажности для разных режимов
@@ -353,12 +352,12 @@ class ZoneCoordinator:
                 if cleaning_mode == DreameCleaningMode.COMBINED:
                     wetness_level_value = 16
                 wetness_entity_id = f"number.{self.prefix}_wetness_level"
-                await self._set_number_value(wetness_entity_id, wetness_level_value)
+                await self._set_number_value(wetness_entity_id, wetness_level_value, delay=1)
 
             # Cleaning route setup
             if cleaning_mode == DreameCleaningMode.WET:
                 route_entity_id = f"select.{self.prefix}_cleaning_route"
-                await self._set_select_option(route_entity_id, "deep")
+                await self._set_select_option(route_entity_id, "deep", delay=1)
 
     def _fill_room_to_mode_mapping(self, room, cleaning_mode, room_to_mode):
         """Добавить комнату (или список комнат) в mapping room->cleaning_mode.
@@ -417,22 +416,39 @@ class ZoneCoordinator:
         if delay:
             await asyncio.sleep(delay)
 
-    async def _set_number_value(self, entity_id, value):
-        """Установить значение number"""
+    async def _set_number_value(self, entity_id, value, delay=0):
+        """Установить значение number, если оно ещё не установлено.
 
-        if self.hass.states.get(entity_id):
-            await self.hass.services.async_call(
-                "number",
-                "set_value",
-                {
-                    ATTR_ENTITY_ID: entity_id,
-                    "value": value,
-                },
-                blocking=True,
-            )
-            _LOGGER.debug("Set number: %s to %s", entity_id, value)
-        else:
+        delay - необязательная пауза после фактической смены значения (сек).
+        Если значение уже совпадает с целевым, шаг и пауза пропускаются.
+        """
+        state = self.hass.states.get(entity_id)
+        if not state:
             _LOGGER.warning("Entity %s not found", entity_id)
+            return
+
+        # Пропустить шаг, если текущее значение уже совпадает с целевым
+        try:
+            if float(state.state) == float(value):
+                _LOGGER.debug("Skip number: %s already set to %s", entity_id, value)
+                return
+        except (TypeError, ValueError):
+            pass  # unknown/unavailable - значение будет установлено
+
+        await self.hass.services.async_call(
+            "number",
+            "set_value",
+            {
+                ATTR_ENTITY_ID: entity_id,
+                "value": value,
+            },
+            blocking=True,
+        )
+        _LOGGER.debug("Set number: %s to %s", entity_id, value)
+
+        # Пауза нужна только если значение действительно изменилось
+        if delay:
+            await asyncio.sleep(delay)
 
     async def _set_customized_room_settings(self, rooms):
         """Установить настройки для каждой комнаты в режиме кастомной уборки.
