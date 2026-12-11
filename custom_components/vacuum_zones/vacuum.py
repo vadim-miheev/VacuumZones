@@ -242,15 +242,13 @@ class ZoneCoordinator:
             # Выключить Clean Genius перед кастомной уборкой
             await self._set_select_option(f"select.{self.prefix}_cleangenius", "off", delay=1)
             # Активировать customized cleaning
-            await self._set_customized_cleaning(True)
-            await asyncio.sleep(1)
+            await self._set_customized_cleaning(True, delay=1)
             # Установить настройки для каждой комнаты
             await self._set_customized_room_settings(rooms)
             await asyncio.sleep(3) # даем пылесосу время применить настройки
         else:
             # Деактивировать customized cleaning
-            await self._set_customized_cleaning(False)
-            await asyncio.sleep(1)
+            await self._set_customized_cleaning(False, delay=1)
             # Установить cleaning_mode
             await self._set_cleaning_mode(cleaning_mode)
             await asyncio.sleep(1)
@@ -288,19 +286,35 @@ class ZoneCoordinator:
         entry = entity_registry.async_get(self.hass).async_get(self.vacuum_entity_id)
         return entry.platform if entry else "dreame_vacuum"
 
-    async def _set_customized_cleaning(self, turn_on=True):
+    async def _set_customized_cleaning(self, turn_on=True, delay=0):
         """Активировать или деактивировать переключатель customized cleaning.
+
+        delay - необязательная пауза после фактического переключения (сек).
+        Если состояние уже совпадает с целевым, шаг и пауза пропускаются.
         """
         switch_id = f"switch.{self.prefix}_customized_cleaning"
-        if self.hass.states.get(switch_id):
-            service = "turn_on" if turn_on else "turn_off"
-            await self.hass.services.async_call(
-                "switch",
-                service,
-                {ATTR_ENTITY_ID: switch_id},
-                blocking=True,
-            )
-            _LOGGER.debug("%s customized_cleaning", service)
+        state = self.hass.states.get(switch_id)
+        if not state:
+            _LOGGER.warning("Entity %s not found", switch_id)
+            return
+
+        target_state = "on" if turn_on else "off"
+        if state.state == target_state:
+            _LOGGER.debug("Skip %s: already %s", switch_id, target_state)
+            return
+
+        service = "turn_on" if turn_on else "turn_off"
+        await self.hass.services.async_call(
+            "switch",
+            service,
+            {ATTR_ENTITY_ID: switch_id},
+            blocking=True,
+        )
+        _LOGGER.debug("%s customized_cleaning", service)
+
+        # Пауза нужна только если переключатель действительно изменился
+        if delay:
+            await asyncio.sleep(delay)
 
     async def _set_cleaning_mode(self, cleaning_mode):
         """Установить режим уборки через селекторы."""
