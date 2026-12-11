@@ -240,8 +240,7 @@ class ZoneCoordinator:
 
         if use_customized_cleaning:
             # Выключить Clean Genius перед кастомной уборкой
-            await self._set_select_option(f"select.{self.prefix}_cleangenius", "off")
-            await asyncio.sleep(1)
+            await self._set_select_option(f"select.{self.prefix}_cleangenius", "off", delay=1)
             # Активировать customized cleaning
             await self._set_customized_cleaning(True)
             await asyncio.sleep(1)
@@ -324,14 +323,13 @@ class ZoneCoordinator:
                 clean_genius = DreameCleaningMode.CLEAN_GENIUS_DEEP.value
                 clean_genius_mode = "mop_after_vacuum"
 
-            await self._set_select_option(f"select.{self.prefix}_cleangenius", clean_genius)
-            await asyncio.sleep(1) # пауза, чтобы успел разблокироваться список
+            # Пауза (delay) нужна, чтобы успел разблокироваться список
+            await self._set_select_option(f"select.{self.prefix}_cleangenius", clean_genius, delay=1)
             await self._set_select_option(f"select.{self.prefix}_cleangenius_mode", clean_genius_mode)
             _LOGGER.debug("Activated CleanGenius %s with mod %s", clean_genius, clean_genius_mode)
         else:
             # Установить обычный режим уборки
-            await self._set_select_option(f"select.{self.prefix}_cleangenius", "off")
-            await asyncio.sleep(1)
+            await self._set_select_option(f"select.{self.prefix}_cleangenius", "off", delay=1)
             await self._set_select_option(f"select.{self.prefix}_cleaning_mode", cleaning_mode)
             _LOGGER.debug("Activated cleaning mode %s", cleaning_mode)
 
@@ -370,25 +368,40 @@ class ZoneCoordinator:
         else:
             add_single_room(room)
 
-    async def _set_select_option(self, entity_id, option):
-        """Установить опцию select"""
+    async def _set_select_option(self, entity_id, option, delay=0):
+        """Установить опцию select, если она ещё не установлена.
+
+        delay - необязательная пауза после фактической смены опции (сек).
+        Если опция уже совпадает с целевой, шаг и пауза пропускаются.
+        """
         # Если передан enum member, берем его значение
         if isinstance(option, Enum):
             option = option.value
 
-        if self.hass.states.get(entity_id):
-            await self.hass.services.async_call(
-                "select",
-                "select_option",
-                {
-                    ATTR_ENTITY_ID: entity_id,
-                    "option": option,
-                },
-                blocking=True,
-            )
-            _LOGGER.debug("Set option: %s to %s", entity_id, option)
-        else:
+        state = self.hass.states.get(entity_id)
+        if not state:
             _LOGGER.warning("Entity %s not found", entity_id)
+            return
+
+        # Пропустить шаг, если текущее состояние уже совпадает с целевым
+        if state.state == str(option):
+            _LOGGER.debug("Skip option: %s already set to %s", entity_id, option)
+            return
+
+        await self.hass.services.async_call(
+            "select",
+            "select_option",
+            {
+                ATTR_ENTITY_ID: entity_id,
+                "option": option,
+            },
+            blocking=True,
+        )
+        _LOGGER.debug("Set option: %s to %s", entity_id, option)
+
+        # Пауза нужна только если опция действительно изменилась
+        if delay:
+            await asyncio.sleep(delay)
 
     async def _set_number_value(self, entity_id, value):
         """Установить значение number"""
