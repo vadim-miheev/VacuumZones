@@ -51,6 +51,7 @@ vacuum_zones:
   entity_id: vacuum.x40_ultra_complete    # change to your Dreame vacuum entity
   start_delay: 10                         # delay between zone start command and vacuum start. Allow to group a
                                           # few voice commands to single cleaning task. Set to 0 for instant start
+  multitask_delay: 30                     # timer extension used after "Vacuum Zones Multitask Setup" is started
   zones:
     Bedroom Dry:                          # virtual vacuum name
       room: 1                             # single room number
@@ -65,6 +66,13 @@ vacuum_zones:
       cleaning_mode: routine_cleaning     # CleanGenius mode
   test_mode: false                        # prevents real vacuum start. Use for testing
 ```
+
+### Helper virtual vacuums
+
+When `start_delay > 0` the component also creates a **Vacuum Zones Instant Start** virtual vacuum: starting it skips the remaining grouping delay and starts the real vacuum immediately.
+
+The component always creates a **Vacuum Zones Multitask Setup** virtual vacuum: starting it switches the grouping timer to `multitask_delay`, so every virtual vacuum started afterwards extends the timer by `multitask_delay` instead of `start_delay`. This is useful when zones are triggered one by one (e.g. by several voice assistants) and need a longer window. The mode ends when the real vacuum starts (normally, via Instant Start, or after the timer expires); stopping the Multitask Setup vacuum switches back to `start_delay`.
+
 ## Useful links
 
 - [Dreame Vacuum Integration](https://github.com/Tasshack/dreame-vacuum) - Home Assistant integration for Dreame vacuums

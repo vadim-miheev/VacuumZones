@@ -50,15 +50,22 @@ class DreameCleaningMode(Enum):
 class ZoneCoordinator:
     """Координатор для группировки запусков виртуальных пылесосов."""
 
-    def __init__(self, hass, vacuum_entity_id, test_mode=False, start_delay=10):
+    def __init__(self, hass, vacuum_entity_id, test_mode=False, start_delay=10, multitask_delay=30):
         self.hass = hass
         self.vacuum_entity_id = vacuum_entity_id
         self.prefix = vacuum_entity_id.split('.', 1)[1] # for example x40_ultra_complete
         self.pending_zones_ordered = []  # ordered list of ZoneVacuum
         self.timer_handle = None
         self.start_delay = start_delay
+        self.multitask_delay = multitask_delay
+        self.multitask_mode = False  # включен после запуска Multitask Setup
         self.test_mode = test_mode
         self._listeners = []  # Callback functions for state changes
+
+    @property
+    def current_delay(self):
+        """Текущая задержка группировки: multitask_delay в режиме Multitask Setup, иначе start_delay."""
+        return self.multitask_delay if self.multitask_mode else self.start_delay
 
     def add_listener(self, callback):
         """Добавить слушатель для уведомлений об изменении pending zones."""
@@ -85,7 +92,10 @@ class ZoneCoordinator:
 
     async def _restart_timer(self):
         """Перезапустить таймер группировки: отменить старый и создать новую задачу."""
-        _LOGGER.debug("Restarting grouping timer for %s seconds", self.start_delay)
+        _LOGGER.debug(
+            "Restarting grouping timer for %s seconds (multitask_mode=%s)",
+            self.current_delay, self.multitask_mode,
+        )
         self._cancel_timer()
         self.timer_handle = asyncio.create_task(self._execute_tasks_after_timeout())
 
@@ -94,7 +104,7 @@ class ZoneCoordinator:
         self.pending_zones_ordered.append(zone_vacuum)
 
         """Пропускаем планирование из запускаем задачу мгновенно если delay равен 0."""
-        if self.start_delay == 0:
+        if self.current_delay == 0:
             await self._execute_tasks()
             return
 
@@ -111,15 +121,15 @@ class ZoneCoordinator:
             if not self.pending_zones_ordered and self.timer_handle:
                 _LOGGER.debug("Pending zones list empty, cancelling timer")
                 self._cancel_timer()
-            # Если после удаления зоны список не пуст, restart_timer=True и start_delay != 0 - перезапустить таймер
-            elif self.pending_zones_ordered and restart_timer and self.start_delay != 0:
+            # Если после удаления зоны список не пуст, restart_timer=True и delay != 0 - перезапустить таймер
+            elif self.pending_zones_ordered and restart_timer and self.current_delay != 0:
                 await self._restart_timer()
             self._notify_listeners()
 
     async def _execute_tasks_after_timeout(self):
         """Выполнить задачи после таймаута."""
         try:
-            await asyncio.sleep(self.start_delay)
+            await asyncio.sleep(self.current_delay)
             await self._execute_tasks()
         except asyncio.CancelledError:
             # Таймер был отменен - это нормально
@@ -155,6 +165,30 @@ class ZoneCoordinator:
         self._cancel_timer()
         await self._execute_tasks()
 
+    async def enable_multitask(self):
+        """Включить режим Multitask Setup.
+
+        До запуска Instant Start (или выполнения уборки) любой перезапуск
+        таймера группировки продлевает его на multitask_delay.
+        """
+        _LOGGER.debug("Multitask mode enabled with delay %s", self.multitask_delay)
+        self.multitask_mode = True
+        await self._restart_timer()
+
+    async def disable_multitask(self):
+        """Выключить режим Multitask Setup и вернуться к обычной задержке."""
+        if not self.multitask_mode:
+            return
+        _LOGGER.debug("Multitask mode disabled")
+        self.multitask_mode = False
+        if self.pending_zones_ordered:
+            if self.current_delay != 0:
+                await self._restart_timer()
+            else:
+                await self._execute_tasks()
+        else:
+            self._cancel_timer()
+
     async def check_and_stop_vacuum(self):
         """Остановить пылесос если он не idle."""
         state = self.hass.states.get(self.vacuum_entity_id)
@@ -175,6 +209,8 @@ class ZoneCoordinator:
             await zone.async_stop(restart_timer=False)
         self.pending_zones_ordered.clear()
         self._cancel_timer()
+        # Сессия Multitask Setup завершается вместе с выполнением/отменой задач
+        self.multitask_mode = False
         self._notify_listeners()
 
     async def _prepare_service_data(self):
@@ -512,6 +548,7 @@ async def async_setup_platform(hass, _, async_add_entities, discovery_info=None)
     entity_id: str = discovery_info["entity_id"]
     test_mode = discovery_info.get("test_mode", False)
     start_delay = discovery_info.get("start_delay", 10)
+    multitask_delay = discovery_info.get("multitask_delay", 30)
 
     # Initialize hass.data structure for our domain
     hass.data.setdefault(DOMAIN, {})
@@ -522,7 +559,12 @@ async def async_setup_platform(hass, _, async_add_entities, discovery_info=None)
     # Create or retrieve coordinator
     if "coordinator" not in entry:
         # First platform to load (usually vacuum) creates the coordinator
-        coordinator = ZoneCoordinator(hass, entity_id, test_mode=test_mode, start_delay=start_delay)
+        coordinator = ZoneCoordinator(
+            hass, entity_id,
+            test_mode=test_mode,
+            start_delay=start_delay,
+            multitask_delay=multitask_delay,
+        )
         entry["coordinator"] = coordinator
     else:
         coordinator = entry["coordinator"]
@@ -536,6 +578,9 @@ async def async_setup_platform(hass, _, async_add_entities, discovery_info=None)
     # Add instant start vacuum if start_delay > 0
     if start_delay > 0:
         entities.append(InstantStartVacuum(coordinator, entity_id))
+
+    # Add multitask setup vacuum
+    entities.append(MultitaskSetupVacuum(coordinator, entity_id))
 
     async_add_entities(entities)
 
@@ -679,3 +724,42 @@ class InstantStartVacuum(StateVacuumEntity):
         """Остановить все pending зоны и отменить таймер."""
         _LOGGER.debug("Instant stop triggered for %s", self.parent_id)
         await self.coordinator.rollback_to_initial_state()
+
+class MultitaskSetupVacuum(StateVacuumEntity):
+    """Виртуальный пылесос, включающий режим Multitask Setup.
+
+    Пока режим включен, каждый запуск виртуального пылесоса продлевает
+    таймер группировки на multitask_delay вместо start_delay.
+    """
+
+    _attr_supported_features = VacuumEntityFeature.START | VacuumEntityFeature.STOP
+    _attr_name = "Vacuum Zones Multitask Setup"
+
+    def __init__(self, coordinator, parent_id):
+        self.coordinator = coordinator
+        self.parent_id = parent_id
+        self._attr_unique_id = f"{parent_id}_multitask_setup"
+        self._attr_device_info = {
+            "identifiers": {("vacuum_zones", parent_id)},
+            "name": f"Vacuum Zones ({parent_id})",
+            "manufacturer": "VacuumZones",
+            "model": "Zone Coordinator",
+        }
+
+    @property
+    def activity(self) -> VacuumActivity:
+        return VacuumActivity.IDLE
+
+    @property
+    def vacuum_entity_id(self) -> str:
+        return self.parent_id
+
+    async def async_start(self):
+        """Включить режим Multitask Setup."""
+        _LOGGER.debug("Multitask setup triggered for %s", self.parent_id)
+        await self.coordinator.enable_multitask()
+
+    async def async_stop(self, **kwargs):
+        """Выключить режим Multitask Setup."""
+        _LOGGER.debug("Multitask setup stop triggered for %s", self.parent_id)
+        await self.coordinator.disable_multitask()
