@@ -2,6 +2,7 @@
   "domain": "vacuum_zones",
   "name": "Vacuum Zones",
   "codeowners": ["@AlexxIT", "@vadim-miheev"],
+  "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/vadim-miheev/VacuumZones",
   "iot_class": "local_push",

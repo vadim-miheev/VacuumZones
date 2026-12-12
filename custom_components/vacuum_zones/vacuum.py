@@ -13,6 +13,7 @@ from homeassistant.components.binary_sensor import (
 )
 
 from homeassistant.const import (
+    CONF_ENTITY_ID,
     STATE_IDLE,
     ATTR_ENTITY_ID,
 )
@@ -35,6 +36,12 @@ except ImportError:
     from homeassistant.const import (
         STATE_IDLE,
     )
+
+try:
+    # DeviceInfo moved to device_registry in newer Home Assistant versions
+    from homeassistant.helpers.device_registry import DeviceInfo
+except ImportError:
+    from homeassistant.helpers.entity import DeviceInfo
 
 class DreameCleaningMode(Enum):
     DRY = "sweeping"
@@ -89,6 +96,11 @@ class ZoneCoordinator:
             except Exception:
                 pass  # Игнорируем ошибки отмены
             self.timer_handle = None
+
+    def async_shutdown(self):
+        """Остановить таймер и отписаться от слушателей при выгрузке."""
+        self._cancel_timer()
+        self._listeners.clear()
 
     async def _restart_timer(self):
         """Перезапустить таймер группировки: отменить старый и создать новую задачу."""
@@ -544,35 +556,19 @@ class ZoneCoordinator:
                 route_entity_id = f"select.{self.prefix}_room_{room}_cleaning_route"
                 await self._set_select_option(route_entity_id, "deep")
 
-async def async_setup_platform(hass, _, async_add_entities, discovery_info=None):
-    entity_id: str = discovery_info["entity_id"]
-    test_mode = discovery_info.get("test_mode", False)
-    start_delay = discovery_info.get("start_delay", 10)
-    multitask_delay = discovery_info.get("multitask_delay", 30)
+async def async_setup_entry(hass, config_entry, async_add_entities):
+    """Set up the vacuum platform from a config entry."""
+    entry_data = hass.data[DOMAIN][config_entry.entry_id]
+    coordinator: ZoneCoordinator = entry_data["coordinator"]
+    config = entry_data["config"]
 
-    # Initialize hass.data structure for our domain
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN].setdefault(entity_id, {})
-
-    entry = hass.data[DOMAIN][entity_id]
-
-    # Create or retrieve coordinator
-    if "coordinator" not in entry:
-        # First platform to load (usually vacuum) creates the coordinator
-        coordinator = ZoneCoordinator(
-            hass, entity_id,
-            test_mode=test_mode,
-            start_delay=start_delay,
-            multitask_delay=multitask_delay,
-        )
-        entry["coordinator"] = coordinator
-    else:
-        coordinator = entry["coordinator"]
+    entity_id: str = config[CONF_ENTITY_ID]
+    start_delay = config.get("start_delay", 10)
 
     # Create virtual vacuums for vacuum platform
     entities = [
-        ZoneVacuum(name, config, coordinator, entity_id)
-        for (name, config) in discovery_info["zones"].items()
+        ZoneVacuum(name, zone_config, coordinator, entity_id)
+        for (name, zone_config) in config["zones"].items()
     ]
 
     # Add instant start vacuum if start_delay > 0
@@ -595,7 +591,7 @@ class ZoneVacuum(StateVacuumEntity):
             coordinator: ZoneCoordinator,
             parent_id: str,
     ):
-        self._attr_name = config.pop("name", name)
+        self._attr_name = config.get("name", name)
         self._cleaning = False
         self.parent_id = parent_id
         self.coordinator = coordinator
@@ -658,12 +654,12 @@ class ZoneCoordinatorIsPending(BinarySensorEntity):
         self.coordinator = coordinator
         self.parent_entity_id = parent_entity_id
         self._attr_unique_id = f"{parent_entity_id}_pending"
-        self._attr_device_info = {
-            "identifiers": {("vacuum_zones", parent_entity_id)},
-            "name": f"Vacuum Zones ({parent_entity_id})",
-            "manufacturer": "VacuumZones",
-            "model": "Zone Coordinator",
-        }
+        self._attr_device_info = DeviceInfo(
+            identifiers={("vacuum_zones", parent_entity_id)},
+            name=f"Vacuum Zones ({parent_entity_id})",
+            manufacturer="VacuumZones",
+            model="Zone Coordinator",
+        )
 
     @property
     def is_on(self) -> bool:
@@ -700,12 +696,12 @@ class InstantStartVacuum(StateVacuumEntity):
         self.coordinator = coordinator
         self.parent_id = parent_id
         self._attr_unique_id = f"{parent_id}_instant_start"
-        self._attr_device_info = {
-            "identifiers": {("vacuum_zones", parent_id)},
-            "name": f"Vacuum Zones ({parent_id})",
-            "manufacturer": "VacuumZones",
-            "model": "Zone Coordinator",
-        }
+        self._attr_device_info = DeviceInfo(
+            identifiers={("vacuum_zones", parent_id)},
+            name=f"Vacuum Zones ({parent_id})",
+            manufacturer="VacuumZones",
+            model="Zone Coordinator",
+        )
 
     @property
     def activity(self) -> VacuumActivity:
@@ -739,12 +735,12 @@ class MultitaskSetupVacuum(StateVacuumEntity):
         self.coordinator = coordinator
         self.parent_id = parent_id
         self._attr_unique_id = f"{parent_id}_multitask_setup"
-        self._attr_device_info = {
-            "identifiers": {("vacuum_zones", parent_id)},
-            "name": f"Vacuum Zones ({parent_id})",
-            "manufacturer": "VacuumZones",
-            "model": "Zone Coordinator",
-        }
+        self._attr_device_info = DeviceInfo(
+            identifiers={("vacuum_zones", parent_id)},
+            name=f"Vacuum Zones ({parent_id})",
+            manufacturer="VacuumZones",
+            model="Zone Coordinator",
+        )
 
     @property
     def activity(self) -> VacuumActivity:

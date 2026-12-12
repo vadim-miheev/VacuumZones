@@ -1,0 +1,12 @@
+{
+  "config": {
+    "step": {
+      "import": {
+        "title": "Import Vacuum Zones configuration"
+      }
+    },
+    "abort": {
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
+    }
+  }
+}

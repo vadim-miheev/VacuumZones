@@ -1,8 +1,8 @@
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
 from homeassistant.const import CONF_ENTITY_ID
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.discovery import async_load_platform
 
 DOMAIN = "vacuum_zones"
 PLATFORMS = ["vacuum", "binary_sensor"]
@@ -33,19 +33,57 @@ CONFIG_SCHEMA = vol.Schema(
 
 
 async def async_setup(hass: HomeAssistant, config: dict):
-    domain_config = config[DOMAIN]
+    """Set up Vacuum Zones from configuration.yaml.
 
-    # Initialize hass.data for our domain
+    The YAML configuration is imported into a config entry. Entities can only
+    attach devices when they belong to a config entry, and attaching devices
+    without a config entry is deprecated in Home Assistant.
+    """
     hass.data.setdefault(DOMAIN, {})
 
-    # Load vacuum platform
-    hass.async_create_task(
-        async_load_platform(hass, "vacuum", DOMAIN, domain_config, config)
-    )
+    if DOMAIN not in config:
+        return True
 
-    # Load binary_sensor platform
     hass.async_create_task(
-        async_load_platform(hass, "binary_sensor", DOMAIN, domain_config, config)
+        hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_IMPORT},
+            data=dict(config[DOMAIN]),
+        )
     )
 
     return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
+    """Set up Vacuum Zones from a config entry."""
+    # Imported here to avoid a circular import: vacuum.py imports DOMAIN
+    # from this module.
+    from .vacuum import ZoneCoordinator
+
+    config = dict(entry.data)
+    coordinator = ZoneCoordinator(
+        hass,
+        config[CONF_ENTITY_ID],
+        test_mode=config.get("test_mode", False),
+        start_delay=config.get("start_delay", 10),
+        multitask_delay=config.get("multitask_delay", 30),
+    )
+
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
+        "coordinator": coordinator,
+        "config": config,
+    }
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
+    """Unload a config entry."""
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok:
+        entry_data = hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+        if entry_data:
+            entry_data["coordinator"].async_shutdown()
+    return unload_ok
