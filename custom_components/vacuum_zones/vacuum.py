@@ -68,6 +68,7 @@ class ZoneCoordinator:
         self.multitask_mode = False  # включен после запуска Multitask Setup
         self.test_mode = test_mode
         self._listeners = []  # Callback functions for state changes
+        self._executing = False  # защита от параллельного выполнения групп
 
     @property
     def current_delay(self):
@@ -142,6 +143,9 @@ class ZoneCoordinator:
         """Выполнить задачи после таймаута."""
         try:
             await asyncio.sleep(self.current_delay)
+            # Таймер сработал: handle больше не активен, чтобы отмена
+            # не затронула уже выполняющуюся задачу
+            self.timer_handle = None
             await self._execute_tasks()
         except asyncio.CancelledError:
             # Таймер был отменен - это нормально
@@ -153,9 +157,10 @@ class ZoneCoordinator:
 
     async def _execute_tasks(self):
         """Выполнить накопленные команды."""
-        if not self.pending_zones_ordered:
+        if not self.pending_zones_ordered or self._executing:
             return
 
+        self._executing = True
         try:
             # Проверить состояние пылесоса и остановить если cleaning
             await self.check_and_stop_vacuum()
@@ -169,11 +174,16 @@ class ZoneCoordinator:
         except Exception as e:
             _LOGGER.error("Error executing cleaning group: %s", e)
         finally:
+            self._executing = False
             # Всегда очищаем pending zones после выполнения или ошибки
             await self.rollback_to_initial_state()
 
     async def async_trigger_immediate_execution(self):
         """Немедленно выполнить накопленные задачи, отменяя таймер."""
+        if self._executing:
+            # Уборка уже запускается по таймеру - не запускаем вторую копию
+            _LOGGER.debug("Execution already in progress, ignoring instant start")
+            return
         self._cancel_timer()
         await self._execute_tasks()
 
