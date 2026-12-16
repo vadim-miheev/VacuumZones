@@ -1,0 +1,488 @@
+
+# Loads default set of integrations. Do not remove.
+default_config:
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+logger:
+  logs:
+    custom_components.vacuum_zones: debug
+
+# cleaning_modes:
+# sweeping mopping sweeping_and_mopping mopping_after_sweeping routine_cleaning deep_cleaning mopping_after_sweeping_genius
+vacuum_zones:
+  entity_id: vacuum.x50_master
+  test_mode: false
+  start_delay: 30
+  zones:
+    Спальня сух:
+      room: 1
+    Спальня влажн:
+      room: 1
+      cleaning_mode: 'mopping'
+    Спальня комб:
+      room: 1
+      cleaning_mode: 'routine_cleaning'
+    Спальня тщат:
+      room: 1
+      cleaning_mode: 'deep_cleaning'
+    Спальня посл:
+      room: 1
+      cleaning_mode: 'mopping_after_sweeping_genius'
+    Кухня сух:
+      room: 6
+    Кухня влажн:
+      room: 6
+      cleaning_mode: 'mopping'
+    Кухня комб:
+      room: 6
+      cleaning_mode: 'routine_cleaning'
+    Кухня тщат:
+      room: 6
+      cleaning_mode: 'deep_cleaning'
+    Кухня посл:
+      room: 6
+      cleaning_mode: 'mopping_after_sweeping_genius'
+    Балкон сух:
+      room: 7
+    Балкон влажн:
+      room: 7
+      cleaning_mode: 'mopping'
+    Балкон комб:
+      room: 7
+      cleaning_mode: 'routine_cleaning'
+    Балкон тщат:
+      room: 7
+      cleaning_mode: 'deep_cleaning'
+    Балкон посл:
+      room: 7
+      cleaning_mode: 'mopping_after_sweeping_genius'
+    Гостинная сух:
+      room: 3
+    Гостинная влажн:
+      room: 3
+      cleaning_mode: 'mopping'
+    Гостинная комб:
+      room: 3
+      cleaning_mode: 'routine_cleaning'
+    Гостинная тщат:
+      room: 3
+      cleaning_mode: 'deep_cleaning'
+    Гостинная посл:
+      room: 3
+      cleaning_mode: 'mopping_after_sweeping_genius'
+    Коридор сух:
+      room: 2
+    Коридор влажн:
+      room: 2
+      cleaning_mode: 'mopping'
+    Коридор комб:
+      room: 2
+      cleaning_mode: 'routine_cleaning'
+    Коридор тщат:
+      room: 2
+      cleaning_mode: 'deep_cleaning'
+    Коридор посл:
+      room: 2
+      cleaning_mode: 'mopping_after_sweeping_genius'
+    Туалет сух:
+      room: 4
+    Туалет влажн:
+      room: 4
+      cleaning_mode: 'mopping'
+    Туалет комб:
+      room: 4
+      cleaning_mode: 'routine_cleaning'
+    Туалет тщат:
+      room: 4
+      cleaning_mode: 'deep_cleaning'
+    Туалет посл:
+      room: 4
+      cleaning_mode: 'mopping_after_sweeping_genius'
+    Ванная сух:
+      room: 5
+    Ванная влажн:
+      room: 5
+      cleaning_mode: 'mopping'
+    Ванная комб:
+      room: 5
+      cleaning_mode: 'routine_cleaning'
+    Ванная тщат:
+      room: 5
+      cleaning_mode: 'deep_cleaning'
+    Ванная посл:
+      room: 5
+      cleaning_mode: 'mopping_after_sweeping_genius'
+
+yandex_smart_home:
+  filter:
+    include_domains:
+      - vacuum
+    include_entities:
+      - select.x50_master_cleangenius
+      - button.x50_master_start_auto_empty
+      - button.x50_master_self_clean
+      - button.x50_master_manual_drying
+      - button.x50_master_base_station_cleaning
+      - switch.x50_master_customized_cleaning
+      - switch.x50_master_auto_mount_mop
+      - switch.x50_master_self_clean
+  entity_config:
+    vacuum.x50_master:
+      name: Робот пылесос
+      room: Dreame
+      properties:
+        - type: open
+          entity: binary_sensor.vacuum_zones_pending
+        - type: battery_level
+          entity: sensor.x50_master_battery_level
+      state_template: >
+        {{ 'off' if states('vacuum.x50_master') == 'docked' else 'on' }}
+      turn_on:
+        action: vacuum.start
+        entity_id: vacuum.x50_master
+      turn_off:
+        action: vacuum.return_to_base
+        entity_id: vacuum.x50_master
+      custom_toggles:
+        backlight:
+          state_entity_id: switch.x50_master_fill_light
+          turn_on:
+            action: switch.turn_on
+            entity_id: switch.x50_master_fill_light
+          turn_off:
+            action: switch.turn_off
+            entity_id: switch.x50_master_fill_light
+        controls_locked:
+          state_entity_id: switch.x50_master_child_lock
+          turn_on:
+            action: switch.turn_on
+            entity_id: switch.x50_master_child_lock
+          turn_off:
+            action: switch.turn_off
+            entity_id: switch.x50_master_child_lock
+        pause:
+          state_template: >
+            {{ 'on' if states('vacuum.x50_master') in ['paused', 'docked', 'idle'] else 'off' }}
+          turn_on:
+            action: vacuum.pause
+            entity_id: vacuum.x50_master
+          turn_off:
+            action: vacuum.start
+            entity_id: vacuum.x50_master
+      modes:
+        work_speed:
+          quiet: 'quiet'
+          medium: 'standard'
+          high: 'strong'
+          turbo: 'turbo'
+        cleanup_mode:
+          dry_cleaning: 'sweeping'
+          wet_cleaning: 'mopping'
+          mixed_cleaning: 'sweeping_and_mopping'
+        program:
+          normal: 'off'
+          auto: 'routine_cleaning'
+          #intensive: 'deep_cleaning'
+      custom_modes:
+        work_speed:
+          state_template: >
+            {{ states('select.x50_master_suction_level') if states('select.x50_master_cleangenius') == 'off' else 'standard' }}
+          set_mode:
+            action: select.select_option
+            entity_id: select.x50_master_suction_level
+            data:
+              option: '{{ mode }}'
+        cleanup_mode:
+          state_template: >
+            {{ states('select.x50_master_cleaning_mode') if states('select.x50_master_cleangenius') == 'off' else 'sweeping_and_mopping' }}
+          set_mode:
+            action: select.select_option
+            entity_id: select.x50_master_cleaning_mode
+            data:
+              option: '{{ mode }}'
+        program:
+          state_entity_id: select.x50_master_cleangenius
+          set_mode:
+            action: select.select_option
+            entity_id: select.x50_master_cleangenius
+            data:
+              option: '{{ mode }}'
+      custom_ranges:
+        humidity:
+          state_template: >
+            {{ '0' if states('number.x50_master_wetness_level') in ['unknown', 'unavailable'] else (states('number.x50_master_wetness_level') | float * 100 / 32) | round }}
+          set_value:
+            action: number.set_value
+            entity_id: number.x50_master_wetness_level
+            data:
+              value: "{{ [1, (value | float * 32 / 100) | round] | max }}"
+          range:
+            min: 0
+            max: 100
+    select.x50_master_cleangenius:
+      name: Clean Genius
+      room: Dreame
+      type: other
+      state_template: >
+        {{ 'off' if states('select.x50_master_cleangenius') == 'off' else 'on' }}
+      turn_on:
+        action: select.select_option
+        entity_id: select.x50_master_cleangenius
+        data:
+          option: 'routine_cleaning'
+      turn_off:
+        action: select.select_option
+        entity_id: select.x50_master_cleangenius
+        data:
+          option: 'off'
+      modes:
+        program:
+          fast: 'routine_cleaning'
+          slow: 'deep_cleaning'
+        cleanup_mode:
+          one: 'vacuum_and_mop'
+          two: 'mop_after_vacuum'
+      custom_modes:
+        program:
+          state_entity_id: select.x50_master_cleangenius
+          set_mode:
+            action: select.select_option
+            entity_id: select.x50_master_cleangenius
+            data:
+              option: '{{ mode }}'
+        cleanup_mode:
+          state_entity_id: select.x50_master_cleangenius_mode
+          set_mode:
+            action: select.select_option
+            entity_id: select.x50_master_cleangenius_mode
+            data:
+              option: '{{ mode }}'
+    button.x50_master_start_auto_empty:
+      name: Автоотчистка
+      room: Dreame
+      state_template: >
+        {{ 'on' if states('sensor.x50_master_state') == 'auto_emptying' else 'off' }}
+      turn_on:
+        action: button.press
+        entity_id: button.x50_master_start_auto_empty
+      turn_off: false
+    button.x50_master_self_clean:
+      name: Промывка мопов
+      room: Dreame
+      state_template: >
+        {{ 'on' if states('sensor.x50_master_state') in ['returning_to_wash', 'washing', 'clean_add_water'] else 'off' }}
+      turn_on:
+        action: button.press
+        entity_id: button.x50_master_self_clean
+      turn_off:
+        action: vacuum.stop
+        entity_id: vacuum.x50_master
+    switch.x50_master_self_clean:
+      name: Автоматическая промывка
+      room: Dreame
+      type: other
+      state_template: >
+        {{ 'on' if states('switch.x50_master_self_clean') == 'on' else 'off' }}
+      turn_on:
+        action: switch.turn_on
+        entity_id: switch.x50_master_self_clean
+      turn_off:
+        action: switch.turn_off
+        entity_id: switch.x50_master_self_clean
+    button.x50_master_manual_drying:
+      name: Сушка
+      room: Dreame
+      state_template: >
+        {{ 'on' if states('sensor.x50_master_state') == 'drying' else 'off' }}
+      turn_on:
+        action: button.press
+        entity_id: button.x50_master_manual_drying
+      turn_off:
+        action: button.press
+        entity_id: button.x50_master_manual_drying
+    button.x50_master_base_station_cleaning:
+      name: Очистка поддона
+      room: Dreame
+      type: other
+      state_template: >
+        {{ 'off' if states('sensor.x50_master_self_wash_base_status') == 'idle' else 'on' }}
+      turn_on:
+        action: button.press
+        entity_id: button.x50_master_base_station_cleaning
+      turn_off: false
+    switch.x50_master_customized_cleaning:
+      name: Пользовательский режим
+      room: Dreame
+      type: other
+      state_template: >
+        {{ 'on' if states('switch.x50_master_customized_cleaning') == 'on' else 'off' }}
+      turn_on:
+        action: switch.turn_on
+        entity_id: switch.x50_master_customized_cleaning
+      turn_off:
+        action: switch.turn_off
+        entity_id: switch.x50_master_customized_cleaning
+    switch.x50_master_auto_mount_mop:
+      name: Автоснятие мопов
+      room: Dreame
+      type: other
+      state_template: >
+        {{ 'on' if states('switch.x50_master_auto_mount_mop') == 'on' else 'off' }}
+      turn_on:
+        action: switch.turn_on
+        entity_id: switch.x50_master_auto_mount_mop
+      turn_off:
+        action: switch.turn_off
+        entity_id: switch.x50_master_auto_mount_mop
+    vacuum.vacuum_zones_instant_start:
+      name: Немедленный запуск уборки
+      room: Dreame
+      type: other
+    vacuum.spalnia_sukh:
+      name: Сухая уборка
+      room: Детская
+      type: other
+    vacuum.spalnia_vlazhn:
+      name: Влажная уборка
+      room: Детская
+      type: other
+    vacuum.spalnia_komb:
+      name: Комбинированная уборка
+      room: Детская
+      type: other
+    vacuum.spalnia_tshchat:
+      name: Тщательная уборка
+      room: Детская
+      type: other
+    vacuum.spalnia_posl:
+      name: Последовательная уборка
+      room: Детская
+      type: other
+    vacuum.kukhnia_sukh:
+      name: Сухая уборка
+      room: Кухня
+      type: other
+    vacuum.kukhnia_vlazhn:
+      name: Влажная уборка
+      room: Кухня
+      type: other
+    vacuum.kukhnia_komb:
+      name: Комбинированная уборка
+      room: Кухня
+      type: other
+    vacuum.kukhnia_tshchat:
+      name: Тщательная уборка
+      room: Кухня
+      type: other
+    vacuum.kukhnia_posl:
+      name: Последовательная уборка
+      room: Кухня
+      type: other
+    vacuum.balkon_sukh:
+      name: Сухая уборка
+      room: Балкон
+      type: other
+    vacuum.balkon_vlazhn:
+      name: Влажная уборка
+      room: Балкон
+      type: other
+    vacuum.balkon_komb:
+      name: Комбинированная уборка
+      room: Балкон
+      type: other
+    vacuum.balkon_tshchat:
+      name: Тщательная уборка
+      room: Балкон
+      type: other
+    vacuum.balkon_posl:
+      name: Последовательная уборка
+      room: Балкон
+      type: other
+    vacuum.gostinnaia_sukh:
+      name: Сухая уборка
+      room: Гостиная
+      type: other
+    vacuum.gostinnaia_vlazhn:
+      name: Влажная уборка
+      room: Гостиная
+      type: other
+    vacuum.gostinnaia_komb:
+      name: Комбинированная уборка
+      room: Гостиная
+      type: other
+    vacuum.gostinnaia_tshchat:
+      name: Тщательная уборка
+      room: Гостиная
+      type: other
+    vacuum.gostinnaia_posl:
+      name: Последовательная уборка
+      room: Гостиная
+      type: other
+    vacuum.koridor_sukh:
+      name: Сухая уборка
+      room: Коридор
+      type: other
+    vacuum.koridor_vlazhn:
+      name: Влажная уборка
+      room: Коридор
+      type: other
+    vacuum.koridor_komb:
+      name: Комбинированная уборка
+      room: Коридор
+      type: other
+    vacuum.koridor_tshchat:
+      name: Тщательная уборка
+      room: Коридор
+      type: other
+    vacuum.koridor_posl:
+      name: Последовательная уборка
+      room: Коридор
+      type: other
+    vacuum.tualet_sukh:
+      name: Сухая уборка
+      room: Туалет
+      type: other
+    vacuum.tualet_vlazhn:
+      name: Влажная уборка
+      room: Туалет
+      type: other
+    vacuum.tualet_komb:
+      name: Комбинированная уборка
+      room: Туалет
+      type: other
+    vacuum.tualet_tshchat:
+      name: Тщательная уборка
+      room: Туалет
+      type: other
+    vacuum.tualet_posl:
+      name: Последовательная уборка
+      room: Туалет
+      type: other
+    vacuum.vannaia_sukh:
+      name: Сухая уборка
+      room: Ванная
+      type: other
+    vacuum.vannaia_vlazhn:
+      name: Влажная уборка
+      room: Ванная
+      type: other
+    vacuum.vannaia_komb:
+      name: Комбинированная уборка
+      room: Ванная
+      type: other
+    vacuum.vannaia_tshchat:
+      name: Тщательная уборка
+      room: Ванная
+      type: other
+    vacuum.vannaia_posl:
+      name: Последовательная уборка
+      room: Ванная
+      type: other
+
